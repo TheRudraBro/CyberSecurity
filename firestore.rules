@@ -1,0 +1,96 @@
+rules_version = '2';
+
+// ORBRIC Firestore rules.
+// Principle: the browser may read the catalogue and manage its own profile, cart, wishlist and
+// addresses. It can NEVER write orders, stock, payment status, reviews' content, notifications
+// or roles. Those go through Cloud Functions (Admin SDK) which re-validate everything.
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() { return request.auth != null; }
+    // Custom claim set only by scripts/set-admin.mjs (Admin SDK). Users cannot grant it to themselves.
+    function isAdmin() { return signedIn() && request.auth.token.admin == true; }
+    function isOwner(uid) { return signedIn() && request.auth.uid == uid; }
+    function onlyChanges(keys) { return request.resource.data.diff(resource.data).affectedKeys().hasOnly(keys); }
+
+    match /users/{uid} {
+      allow read: if isOwner(uid) || isAdmin();
+      allow create: if isOwner(uid)
+        && request.resource.data.keys().hasOnly(['uid', 'name', 'email', 'phone', 'photoURL', 'role', 'disabled', 'createdAt'])
+        && request.resource.data.uid == uid
+        && request.resource.data.role == 'customer'
+        && request.resource.data.disabled == false;
+      allow update: if isOwner(uid)
+        && onlyChanges(['name', 'phone', 'photoURL'])
+        && request.resource.data.name is string && request.resource.data.name.size() <= 80
+        && request.resource.data.phone is string && request.resource.data.phone.size() <= 20;
+      allow delete: if false;
+
+      match /addresses/{addressId} {
+        allow read: if isOwner(uid) || isAdmin();
+        allow create, update: if isOwner(uid)
+          && request.resource.data.keys().hasOnly(['label', 'fullName', 'phone', 'division', 'district', 'thana', 'road', 'house', 'instructions', 'createdAt']);
+        allow delete: if isOwner(uid);
+      }
+    }
+
+    // Public catalogue: visitors see only active documents. Queries must include where('isActive', '==', true).
+    match /categories/{id} { allow read: if resource.data.isActive == true || isAdmin(); allow write: if isAdmin(); }
+    match /products/{id} { allow read: if resource.data.isActive == true || isAdmin(); allow write: if isAdmin(); }
+    match /patches/{id} { allow read: if resource.data.isActive == true || isAdmin(); allow write: if isAdmin(); }
+    match /playerCustomizations/{id} { allow read: if resource.data.isActive == true || isAdmin(); allow write: if isAdmin(); }
+    match /settings/{id} { allow read: if true; allow write: if isAdmin(); }
+
+    match /carts/{uid} {
+      allow read, delete: if isOwner(uid);
+      allow create, update: if isOwner(uid)
+        && request.resource.data.keys().hasOnly(['items', 'updatedAt'])
+        && request.resource.data.items is list && request.resource.data.items.size() <= 50;
+    }
+    match /wishlists/{uid} {
+      allow read, delete: if isOwner(uid);
+      allow create, update: if isOwner(uid)
+        && request.resource.data.keys().hasOnly(['productIds'])
+        && request.resource.data.productIds is list && request.resource.data.productIds.size() <= 200;
+    }
+
+    // Orders are created and changed only by Cloud Functions.
+    match /orders/{orderId} {
+      allow read: if isAdmin() || (signedIn() && resource.data.userId == request.auth.uid);
+      allow write: if false;
+      match /internalNotes/{noteId} {
+        allow read, delete: if isAdmin();
+        allow create: if isAdmin() && request.resource.data.keys().hasOnly(['text', 'by', 'createdAt']);
+      }
+    }
+
+    // Reviews are created only by the submitReview function (verified delivered purchase).
+    match /reviews/{reviewId} {
+      allow read: if resource.data.isPublished == true || isAdmin() || (signedIn() && resource.data.userId == request.auth.uid);
+      allow update: if isAdmin() && onlyChanges(['isPublished', 'reportCount', 'reportedBy']);
+      allow delete: if isAdmin();
+      allow create: if false;
+    }
+
+    match /notifications/{id} {
+      allow read: if signedIn() && resource.data.userId == request.auth.uid;
+      allow update: if signedIn() && resource.data.userId == request.auth.uid && onlyChanges(['read']);
+      allow create, delete: if false;
+    }
+
+    match /newsletter/{email} {
+      allow create: if request.resource.data.keys().hasOnly(['email', 'createdAt'])
+        && request.resource.data.email is string && request.resource.data.email.size() <= 120 && request.resource.data.email == email;
+      allow read, delete: if isAdmin();
+    }
+    match /contactMessages/{id} {
+      allow create: if request.resource.data.keys().hasOnly(['name', 'email', 'message', 'createdAt'])
+        && request.resource.data.name is string && request.resource.data.name.size() <= 80
+        && request.resource.data.email is string && request.resource.data.email.size() <= 120
+        && request.resource.data.message is string && request.resource.data.message.size() <= 1500;
+      allow read, delete: if isAdmin();
+    }
+
+    // orderRequests and transactionIds are server-only (idempotency + duplicate bKash TrxID guard): no client rules.
+  }
+}

@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 720" role="img" aria-label="Manchester City Home 26/27 Player Edition">
+<rect width="600" height="720" fill="#F3F3F1"/><circle cx="300" cy="350" r="250" fill="#fff" opacity=".55"/>
+<ellipse cx="300" cy="640" rx="190" ry="16" fill="#000" opacity=".1"/>
+<g transform="translate(60 108) scale(1.2)"><defs>
+<clipPath id="cpf1728328628"><path d="M118 38 L58 66 L8 146 L58 184 L92 142 L92 396 Q92 408 104 408 L296 408 Q308 408 308 396 L308 142 L342 184 L392 146 L342 66 L282 38 Q252 80 200 80 Q148 80 118 38 Z"/></clipPath>
+<linearGradient id="shf1728328628" x1="0" x2="1"><stop offset="0" stop-color="#000" stop-opacity=".18"/><stop offset=".22" stop-color="#000" stop-opacity="0"/><stop offset=".78" stop-color="#000" stop-opacity="0"/><stop offset="1" stop-color="#000" stop-opacity=".2"/></linearGradient>
+<linearGradient id="hlf1728328628" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".2"/><stop offset=".45" stop-color="#fff" stop-opacity="0"/></linearGradient>
+</defs>
+<path d="M118 38 Q148 14 200 14 Q252 14 282 38 Q252 80 200 80 Q148 80 118 38 Z" fill="#456580"/>
+<path d="M118 38 L58 66 L8 146 L58 184 L92 142 L92 396 Q92 408 104 408 L296 408 Q308 408 308 396 L308 142 L342 184 L392 146 L342 66 L282 38 Q252 80 200 80 Q148 80 118 38 Z" fill="#7DB7E8"/>
+<g clip-path="url(#cpf1728328628)">
+
+<rect x="92" y="394" width="216" height="16" fill="#0C2A56"/>
+<path d="M126 170 Q146 270 120 380" stroke="#000" stroke-opacity=".06" stroke-width="14" fill="none"/>
+<path d="M276 190 Q258 280 282 372" stroke="#000" stroke-opacity=".06" stroke-width="12" fill="none"/>
+<rect width="400" height="420" fill="url(#shf1728328628)"/><rect width="400" height="420" fill="url(#hlf1728328628)"/>
+</g>
+<path d="M8 146 L58 184" stroke="#0C2A56" stroke-width="12" stroke-linecap="butt"/><path d="M392 146 L342 184" stroke="#0C2A56" stroke-width="12"/>
+<path d="M118 38 Q148 80 200 80 Q252 80 282 38" fill="none" stroke="#0C2A56" stroke-width="10" stroke-linecap="round"/>
+<circle cx="262" cy="122" r="17" fill="none" stroke="#0C2A56" stroke-width="5"/><circle cx="262" cy="122" r="5" fill="#0C2A56"/><path d="M128 130 L146 108" stroke="#0C2A56" stroke-width="5" stroke-linecap="round"/>
+<path d="M118 38 L58 66 L8 146 L58 184 L92 142 L92 396 Q92 408 104 408 L296 408 Q308 408 308 396 L308 142 L342 184 L392 146 L342 66 L282 38 Q252 80 200 80 Q148 80 118 38 Z" fill="none" stroke="#000" stroke-opacity=".22" stroke-width="2" stroke-linejoin="round"/></g></svg>

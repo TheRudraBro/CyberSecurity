@@ -1,0 +1,48 @@
+import { z } from 'zod';
+
+export const NAME_RE = /^[A-Za-z][A-Za-z .'-]{0,11}$/;
+export const NUMBER_RE = /^(?:[0-9]|[1-9][0-9])$/;
+export const PHONE_RE = /^(?:\+?88)?01[3-9]\d{8}$/;
+export const TRX_RE = /^[A-Za-z0-9]{8,14}$/;
+
+export const nameField = z.string().trim().regex(NAME_RE, 'Use 1 to 12 letters (spaces, . \' - allowed).');
+export const numberField = z.string().trim().regex(NUMBER_RE, 'Enter a number from 0 to 99.');
+
+export const customizeSchema = z
+  .object({
+    sleeve: z.enum(['half', 'full']),
+    size: z.string().min(1, 'Choose a size'),
+    mode: z.enum(['none', 'imported', 'custom']),
+    importedId: z.string().optional(),
+    customName: z.string().optional(),
+    customNumber: z.string().optional(),
+    patchIds: z.array(z.string()),
+    quantity: z.number().int().min(1).max(10),
+  })
+  .superRefine((v, ctx) => {
+    if (v.mode === 'imported' && !v.importedId) ctx.addIssue({ code: 'custom', path: ['importedId'], message: 'Choose a player' });
+    if (v.mode === 'custom') {
+      if (!NAME_RE.test((v.customName ?? '').trim())) ctx.addIssue({ code: 'custom', path: ['customName'], message: 'Use 1 to 12 letters (spaces, . \' - allowed).' });
+      if (!NUMBER_RE.test((v.customNumber ?? '').trim())) ctx.addIssue({ code: 'custom', path: ['customNumber'], message: 'Enter a number from 0 to 99.' });
+    }
+  });
+export type CustomizeValues = z.infer<typeof customizeSchema>;
+
+export const customerSchema = z.object({
+  fullName: z.string().trim().min(2, 'Enter your full name'),
+  phone: z.string().trim().regex(PHONE_RE, 'Enter a valid Bangladesh mobile number, e.g. 017XXXXXXXX'),
+  email: z.string().trim().email('Enter a valid email'),
+});
+export const addressSchema = z.object({
+  division: z.string().min(1, 'Choose a division'),
+  district: z.string().min(1, 'Choose a district'),
+  thana: z.string().trim().min(2, 'Enter your thana or upazila'),
+  road: z.string().trim().min(2, 'Enter road or area'),
+  house: z.string().trim().min(1, 'Enter house number or building'),
+  instructions: z.string().trim().max(300).optional(),
+});
+export const paymentSchema = z.object({
+  transactionId: z.string().trim().regex(TRX_RE, 'Enter the bKash transaction ID (8 to 14 letters and numbers).'),
+});
+export const checkoutSchema = customerSchema.merge(addressSchema).merge(paymentSchema);
+export type CheckoutValues = z.infer<typeof checkoutSchema>;
