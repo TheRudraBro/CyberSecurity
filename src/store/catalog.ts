@@ -1,7 +1,11 @@
 import { create } from "zustand";
-import { collection, doc, onSnapshot, query, where } from "firebase/firestore";
-import { db } from "@/lib/firebase";
-import { DEFAULT_SETTINGS } from "@/lib/constants";
+import {
+  STORE_CATEGORIES,
+  STORE_PATCHES,
+  STORE_PLAYERS,
+  STORE_PRODUCTS,
+  STORE_SETTINGS,
+} from "@/data/storeData";
 import type {
   Category,
   Patch,
@@ -22,99 +26,33 @@ interface CatalogState {
   init: () => () => void;
 }
 
-const mapDocs = <T>(s: { docs: { id: string; data: () => unknown }[] }) =>
-  s.docs.map((d) => ({ id: d.id, ...(d.data() as object) }) as T);
-
 export const useCatalogStore = create<CatalogState>((set) => ({
-  categories: [],
-  products: [],
-  patches: [],
-  players: [],
-  settings: DEFAULT_SETTINGS,
-  ready: false,
+  categories: STORE_CATEGORIES.filter((c) => c.isActive).sort(
+    (a, b) => a.order - b.order,
+  ),
+  products: STORE_PRODUCTS.filter((p) => p.isActive),
+  patches: STORE_PATCHES.filter((p) => p.isActive),
+  players: STORE_PLAYERS.filter((p) => p.isActive),
+  settings: STORE_SETTINGS,
+  ready: true,
   error: null,
   init: () => {
-    const loaded = new Set<string>();
-    const mark = (k: string) => {
-      loaded.add(k);
-      if (loaded.size >= 3) set({ ready: true });
-    };
-    const fail = (e: Error) => {
-      console.error(e);
-      set({ error: e.message, ready: true });
-    };
-    const active = (c: string) =>
-      query(collection(db, c), where("isActive", "==", true));
-    const subs = [
-      onSnapshot(
-        active("products"),
-        (s) => {
-          set({ products: mapDocs<Product>(s) });
-          mark("p");
-        },
-        fail,
+    const rgb = hexToRgbTriplet(STORE_SETTINGS.accentColor);
+    if (rgb) document.documentElement.style.setProperty("--accent", rgb);
+    document.title = `${STORE_SETTINGS.storeName} | ${STORE_SETTINGS.tagline
+      .replace(/\.$/, "")
+      .toLowerCase()
+      .replace(/^./, (c) => c.toUpperCase())}`;
+    set({
+      categories: STORE_CATEGORIES.filter((c) => c.isActive).sort(
+        (a, b) => a.order - b.order,
       ),
-      onSnapshot(
-        active("categories"),
-        (s) => {
-          set({
-            categories: mapDocs<Category>(s).sort((a, b) => a.order - b.order),
-          });
-          mark("c");
-        },
-        fail,
-      ),
-      onSnapshot(
-        doc(db, "settings", "store"),
-        (s) => {
-          const d = (s.data() ?? {}) as Partial<StoreSettings>;
-          const settings: StoreSettings = {
-            ...DEFAULT_SETTINGS,
-            ...d,
-            contact: { ...DEFAULT_SETTINGS.contact, ...d.contact },
-            social: { ...DEFAULT_SETTINGS.social, ...d.social },
-            deliveryCharges: {
-              ...DEFAULT_SETTINGS.deliveryCharges,
-              ...d.deliveryCharges,
-            },
-            defaultPrices: {
-              player: {
-                ...DEFAULT_SETTINGS.defaultPrices.player,
-                ...d.defaultPrices?.player,
-              },
-              fan: {
-                ...DEFAULT_SETTINGS.defaultPrices.fan,
-                ...d.defaultPrices?.fan,
-              },
-              retro: {
-                ...DEFAULT_SETTINGS.defaultPrices.retro,
-                ...d.defaultPrices?.retro,
-              },
-            },
-            banners: d.banners ?? [],
-          };
-          set({ settings });
-          const rgb = hexToRgbTriplet(settings.accentColor);
-          if (rgb) document.documentElement.style.setProperty("--accent", rgb);
-          document.title = `${settings.storeName} | ${settings.tagline
-            .replace(/\.$/, "")
-            .toLowerCase()
-            .replace(/^./, (c) => c.toUpperCase())}`;
-          mark("s");
-        },
-        fail,
-      ),
-      onSnapshot(
-        active("patches"),
-        (s) => set({ patches: mapDocs<Patch>(s) }),
-        fail,
-      ),
-      onSnapshot(
-        active("playerCustomizations"),
-        (s) => set({ players: mapDocs<PlayerCustomization>(s) }),
-        fail,
-      ),
-    ];
-    return () => subs.forEach((u) => u());
+      products: STORE_PRODUCTS.filter((p) => p.isActive),
+      patches: STORE_PATCHES.filter((p) => p.isActive),
+      players: STORE_PLAYERS.filter((p) => p.isActive),
+      settings: STORE_SETTINGS,
+      ready: true,
+    });
+    return () => {};
   },
 }));

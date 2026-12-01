@@ -9,7 +9,7 @@ import { FilterPanel } from '@/components/shop/FilterPanel';
 import { ProductGrid } from '@/components/shop/ProductCard';
 import { NotFound } from '@/components/layout/Layout';
 import { useCatalogStore } from '@/store/catalog';
-import { activeFilterCount, applyFilters, EMPTY_FILTERS, parseFilters, SORTS, toParams } from '@/lib/filters';
+import { activeFilterCount, applyFilters, EMPTY_FILTERS, matchesCategory, parseFilters, SORTS, toParams } from '@/lib/filters';
 
 const PAGE = 12;
 
@@ -19,7 +19,7 @@ function Listing({ title, description, categoryId }: { title: string; descriptio
   const [open, setOpen] = useState(false);
   const [shown, setShown] = useState(PAGE);
   const filters = parseFilters(sp);
-  const scope = useMemo(() => (categoryId ? products.filter((p) => p.categoryId === categoryId) : products), [products, categoryId]);
+  const scope = useMemo(() => (categoryId ? products.filter((p) => matchesCategory(p, categoryId)) : products), [products, categoryId]);
   const results = useMemo(() => applyFilters(scope, categoryId ? { ...filters, category: [] } : filters, settings), [scope, sp, settings, categoryId]); // eslint-disable-line react-hooks/exhaustive-deps
   const setFilters = (f: typeof filters) => { setShown(PAGE); setSp(toParams(f), { replace: true }); };
   const n = activeFilterCount(categoryId ? { ...filters, category: [] } : filters);

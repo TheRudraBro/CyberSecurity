@@ -1,6 +1,5 @@
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { collection, doc, limit, orderBy, query, setDoc, serverTimestamp, where } from 'firebase/firestore';
 import { z } from 'zod';
 import { toast } from 'sonner';
 import { Button, buttonVariants } from '@/components/ui/button';
@@ -9,11 +8,10 @@ import { Skeleton, Stars } from '@/components/ui/misc';
 import { ProductGrid, ProductCard } from '@/components/shop/ProductCard';
 import { SafeImg } from '@/components/common/SafeImg';
 import { useCatalogStore } from '@/store/catalog';
-import { useCollection } from '@/hooks/useCollection';
-import { db } from '@/lib/firebase';
+import { STORE_REVIEWS } from '@/data/storeData';
 import { sortProducts } from '@/lib/filters';
-import { cn, errMessage } from '@/lib/utils';
-import type { Product, Review } from '@/lib/types';
+import { cn } from '@/lib/utils';
+import type { Product } from '@/lib/types';
 
 export function SectionHead({ title, description, to, cta = 'View all' }: { title: string; description?: string; to?: string; cta?: string }) {
   return (
@@ -29,6 +27,7 @@ export function SectionHead({ title, description, to, cta = 'View all' }: { titl
 
 export function CategoryGrid() {
   const { categories, ready } = useCatalogStore();
+  if (ready && !categories.length) return null;
   return (
     <section className="container-x py-12">
       <SectionHead title="Shop by category" description="Six ways into the collection, from match-spec shirts to throwbacks." />
@@ -134,13 +133,13 @@ export function PromoBanners() {
 }
 
 export function HomeReviews() {
-  const { data, loading } = useCollection<Review>(query(collection(db, 'reviews'), where('isPublished', '==', true), orderBy('createdAt', 'desc'), limit(6)), []);
-  if (!loading && !data.length) return null;
+  const reviews = STORE_REVIEWS.filter((r) => r.isPublished);
+  if (!reviews.length) return null;
   return (
     <section className="container-x py-12">
       <SectionHead title="What customers say" />
       <div className="grid gap-x-10 gap-y-10 md:grid-cols-3">
-        {loading ? Array.from({ length: 3 }, (_, i) => <Skeleton key={i} className="h-40" />) : data.slice(0, 6).map((r) => (
+        {reviews.slice(0, 6).map((r) => (
           <figure key={r.id} className="border-t-2 border-foreground pt-5">
             <Stars value={r.rating} />
             <blockquote className="mt-3 text-[17px] leading-relaxed">{r.reviewText}</blockquote>
@@ -154,19 +153,12 @@ export function HomeReviews() {
 
 export function Newsletter() {
   const [email, setEmail] = useState('');
-  const [busy, setBusy] = useState(false);
-  const submit = async (e: React.FormEvent) => {
+  const submit = (e: React.FormEvent) => {
     e.preventDefault();
     const parsed = z.string().trim().toLowerCase().email().safeParse(email);
     if (!parsed.success) { toast.error('Enter a valid email address.'); return; }
-    setBusy(true);
-    try {
-      await setDoc(doc(db, 'newsletter', parsed.data), { email: parsed.data, createdAt: serverTimestamp() });
-      toast.success('You are on the list.'); setEmail('');
-    } catch (err) {
-      const code = (err as { code?: string }).code;
-      if (code === 'permission-denied') toast.success('You are already subscribed.'); else toast.error(errMessage(err));
-    } finally { setBusy(false); }
+    toast.success('You are on the list.');
+    setEmail('');
   };
   return (
     <section className="container-x py-12">
@@ -177,7 +169,7 @@ export function Newsletter() {
         </div>
         <form onSubmit={submit} className="flex flex-col gap-3 sm:flex-row" noValidate>
           <Input type="email" aria-label="Email address" placeholder="you@example.com" value={email} onChange={(e) => setEmail(e.target.value)} className="h-12 flex-1 rounded-full border-background/25 bg-background/10 px-5 text-background placeholder:text-background/50" />
-          <Button type="submit" variant="accent" size="lg" loading={busy}>Subscribe</Button>
+          <Button type="submit" variant="accent" size="lg">Subscribe</Button>
         </form>
       </div>
     </section>
