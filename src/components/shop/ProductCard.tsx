@@ -42,7 +42,7 @@ export function ProductCard({ product: p }: { product: Product }) {
   const soldOut = totalStock(p) <= 0;
   const sleeves = p.sleeveOptions.length > 1 ? 'Half / Full sleeve' : p.sleeveOptions[0] === 'full' ? 'Full sleeve' : 'Half sleeve';
   return (
-    <article className="group flex flex-col">
+    <article className="group flex min-w-0 flex-col">
       <div className="relative aspect-[4/5] overflow-hidden rounded-media bg-secondary">
         <Link to={`/product/${p.slug}`} aria-label={p.name} className="block h-full">
           <SafeImg src={p.images[0]} alt={p.name} className="absolute inset-0 h-full w-full object-cover transition-opacity duration-300" />
@@ -61,9 +61,9 @@ export function ProductCard({ product: p }: { product: Product }) {
         <PriceTag price={price} list={list} className="mt-2" />
         {p.sleeveOptions.length > 1 && <span className="ml-1 text-xs text-muted-foreground">from</span>}
       </div>
-      <div className="mt-3 grid grid-cols-[auto_1fr] gap-2">
-        <Button variant="outline" size="sm" onClick={() => open(p.id)}>Quick view</Button>
-        <Button size="sm" disabled={soldOut} onClick={() => open(p.id)}>{soldOut ? 'Sold out' : 'Add to cart'}</Button>
+      <div className="mt-3 grid grid-cols-1 gap-1.5 sm:grid-cols-[auto_1fr] sm:gap-2">
+        <Button variant="outline" size="sm" className="w-full" onClick={() => open(p.id)}>Quick view</Button>
+        <Button size="sm" className="w-full" disabled={soldOut} onClick={() => open(p.id)}>{soldOut ? 'Sold out' : 'Add to cart'}</Button>
       </div>
     </article>
   );
@@ -74,7 +74,7 @@ export const ProductCardSkeleton = () => (
 );
 
 export function ProductGrid({ products, loading, cols = 'lg:grid-cols-4', empty }: { products: Product[]; loading?: boolean; cols?: string; empty?: React.ReactNode }) {
-  const grid = `grid grid-cols-2 gap-x-3 gap-y-8 sm:gap-x-5 md:grid-cols-3 ${cols}`;
+  const grid = `grid grid-cols-2 gap-x-4 gap-y-9 sm:gap-x-6 sm:gap-y-10 md:grid-cols-3 lg:gap-x-7 ${cols}`;
   if (loading) return <div className={grid}>{Array.from({ length: 8 }, (_, i) => <ProductCardSkeleton key={i} />)}</div>;
   if (!products.length) return <>{empty}</>;
   return <div className={grid}>{products.map((p) => <ProductCard key={p.id} product={p} />)}</div>;

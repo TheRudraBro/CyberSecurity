@@ -26,8 +26,14 @@ export function Hero() {
           </div>
         </div>
         <div className="relative order-1 aspect-square w-full overflow-hidden rounded-panel bg-secondary lg:order-2">
-          <motion.img src="/brand/hero.svg" alt="Three football jerseys in club and national team colours" className="absolute inset-0 h-full w-full object-contain p-3"
-            initial={reduce ? false : { opacity: 0, scale: 0.94, rotate: -2 }} animate={{ opacity: 1, scale: 1, rotate: 0 }} transition={{ delay: 0.15, duration: 0.8, ease: [0.2, 0.8, 0.2, 1] }} />
+          <motion.img
+            src="/jerseys/ronaldo.jpg"
+            alt="Ronaldo and Messi wearing football jerseys"
+            className="absolute inset-0 h-full w-full object-contain object-bottom pt-3"
+            initial={reduce ? false : { opacity: 0, scale: 0.96 }}
+            animate={{ opacity: 1, scale: 1 }}
+            transition={{ delay: 0.15, duration: 0.8, ease: [0.2, 0.8, 0.2, 1] }}
+          />
         </div>
       </div>
     </section>

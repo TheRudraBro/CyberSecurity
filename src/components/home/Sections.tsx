@@ -34,7 +34,7 @@ export function CategoryGrid() {
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
         {!ready ? Array.from({ length: 6 }, (_, i) => <Skeleton key={i} className="aspect-[4/3] rounded-panel" />) : categories.slice(0, 6).map((c) => (
           <Link key={c.id} to={`/category/${c.slug || c.id}`} className="group relative block overflow-hidden rounded-panel bg-secondary">
-            <SafeImg src={c.image} alt="" className="aspect-[4/3] w-full object-cover transition-transform duration-500 group-hover:scale-[1.03]" />
+            <SafeImg src={c.image || '/brand/placeholder.svg'} alt={c.name} className="aspect-[4/3] w-full object-cover transition-transform duration-500 group-hover:scale-[1.03]" />
             <div className="absolute inset-x-0 bottom-0 flex items-end justify-between gap-3 bg-gradient-to-t from-black/70 to-transparent p-5 pt-16 text-white">
               <div>
                 <h3 className="display text-2xl">{c.name}</h3>
