@@ -1,26 +1,81 @@
-import { deleteObject, getDownloadURL, ref, uploadBytes } from 'firebase/storage';
-import { storage } from '@/lib/firebase';
+const MAX_MB = 8;
+const ACCEPTED = ['image/jpeg', 'image/png', 'image/webp'];
 
-export const ALLOWED_IMAGE = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'];
-export const MAX_IMAGE_MB = 5;
-
-export function validateImage(file: File, allowSvg = false) {
-  const ok = ALLOWED_IMAGE.includes(file.type) || (allowSvg && file.type === 'image/svg+xml');
-  if (!ok) return 'Upload a JPG, PNG, WebP or GIF image.';
-  if (file.size > MAX_IMAGE_MB * 1024 * 1024) return `Images must be under ${MAX_IMAGE_MB} MB.`;
+export function validateImage(file: File): string | null {
+  if (!ACCEPTED.includes(file.type)) {
+    return 'Only JPG, PNG, or WebP images are allowed.';
+  }
+  if (file.size > MAX_MB * 1024 * 1024) {
+    return `Image must be under ${MAX_MB}MB.`;
+  }
   return null;
 }
 
-export async function uploadImage(file: File, folder: string, allowSvg = false) {
-  const err = validateImage(file, allowSvg);
-  if (err) throw new Error(err);
-  const safe = file.name.replace(/[^a-zA-Z0-9._-]/g, '_');
-  const r = ref(storage, `${folder}/${Date.now()}-${Math.random().toString(36).slice(2, 7)}-${safe}`);
-  await uploadBytes(r, file, { contentType: file.type });
-  return getDownloadURL(r);
+function compressToDataUrl(file: File, maxDim = 800, quality = 0.72): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => {
+      URL.revokeObjectURL(url);
+      let { width, height } = img;
+      if (width > maxDim || height > maxDim) {
+        if (width > height) {
+          height = Math.round((height * maxDim) / width);
+          width = maxDim;
+        } else {
+          width = Math.round((width * maxDim) / height);
+          height = maxDim;
+        }
+      }
+      const canvas = document.createElement('canvas');
+      canvas.width = width;
+      canvas.height = height;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) {
+        reject(new Error('Could not process image.'));
+        return;
+      }
+      ctx.drawImage(img, 0, 0, width, height);
+      resolve(canvas.toDataURL('image/jpeg', quality));
+    };
+    img.onerror = () => {
+      URL.revokeObjectURL(url);
+      reject(new Error('Invalid image file.'));
+    };
+    img.src = url;
+  });
 }
 
-export async function deleteImageByUrl(url: string) {
-  if (!url.includes('firebasestorage') && !url.includes('storage.googleapis')) return;
-  try { await deleteObject(ref(storage, url)); } catch { /* already gone */ }
+export async function uploadImage(
+  file: File,
+  folder = 'uploads',
+  onProgress?: (pct: number) => void
+): Promise<string> {
+  const err = validateImage(file);
+  if (err) throw new Error(err);
+
+  onProgress?.(20);
+
+  // Optional: If Cloudinary free tier is configured in .env, upload there
+  const cloudName = import.meta.env.VITE_CLOUDINARY_CLOUD_NAME;
+  const uploadPreset = import.meta.env.VITE_CLOUDINARY_UPLOAD_PRESET;
+  if (cloudName && uploadPreset) {
+    const fd = new FormData();
+    fd.append('file', file);
+    fd.append('upload_preset', uploadPreset);
+    fd.append('folder', folder);
+    const res = await fetch(`https://api.cloudinary.com/v1_1/${cloudName}/image/upload`, {
+      method: 'POST',
+      body: fd,
+    });
+    if (!res.ok) throw new Error('Cloudinary upload failed.');
+    const data = await res.json();
+    onProgress?.(100);
+    return data.secure_url as string;
+  }
+
+  // Default: Compress in browser and store directly without Firebase Storage
+  const dataUrl = await compressToDataUrl(file);
+  onProgress?.(100);
+  return dataUrl;
 }

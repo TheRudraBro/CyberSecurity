@@ -18,11 +18,11 @@ export function ProtectedRoute() {
 
 /** UI-level guard only. Real enforcement is in Firestore rules, Storage rules and Cloud Functions. */
 export function AdminRoute() {
-  const { user, isAdmin, ready } = useAuthStore();
+  const { user, profile, isAdmin, ready } = useAuthStore();
   const loc = useLocation();
   if (!ready) return <Loading />;
   if (!user) return <Navigate to={`/login?redirect=${encodeURIComponent(loc.pathname)}`} replace />;
-  if (!isAdmin) {
+  if (!isAdmin && profile?.role !== 'admin') {
     return (
       <div className="container-x py-24">
         <EmptyState icon={ShieldAlert} title="Admin access only" description="Your account does not have permission to view this area."

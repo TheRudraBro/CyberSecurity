@@ -1,8 +1,19 @@
 import { useMemo, useState } from 'react';
-import { addDoc, collection, limit, orderBy, query, serverTimestamp } from 'firebase/firestore';
-import { Check, Search, X } from 'lucide-react';
+import {
+  addDoc,
+  collection,
+  doc,
+  getDoc,
+  limit,
+  orderBy,
+  query,
+  serverTimestamp,
+  Timestamp,
+  updateDoc,
+} from 'firebase/firestore';
+import { Check, Search, ShoppingBag, X } from 'lucide-react';
 import { toast } from 'sonner';
-import { callable, db } from '@/lib/firebase';
+import { db } from '@/lib/firebase';
 import { useCollection } from '@/hooks/useCollection';
 import { useAuthStore } from '@/store/auth';
 import { Button } from '@/components/ui/button';
@@ -13,9 +24,30 @@ import { OrderLines, PaymentBadge, StatusBadge, Timeline, Totals } from '@/compo
 import { Table, Td, Th } from './shared';
 import { NEXT_STATUS, ORDER_STATUS, ZONE_LABEL } from '@/lib/constants';
 import { errMessage, formatBDT, formatDate } from '@/lib/utils';
-import type { Order, OrderStatus } from '@/lib/types';
+import type { Order, OrderStatus, PaymentStatus } from '@/lib/types';
 
-interface Note { id: string; text: string; by: string; createdAt: { toDate: () => Date } }
+interface Note {
+  id: string;
+  text: string;
+  by: string;
+  createdAt: Timestamp;
+}
+
+async function restoreOrderStock(order: Order) {
+  if (order.stockState !== 'reserved') return;
+  for (const item of order.items) {
+    try {
+      const pRef = doc(db, 'products', item.productId);
+      const pSnap = await getDoc(pRef);
+      if (pSnap.exists()) {
+        const current = Number(pSnap.data()?.sizesAndStock?.[item.size] ?? 0);
+        await updateDoc(pRef, { [`sizesAndStock.${item.size}`]: current + item.quantity });
+      }
+    } catch {
+      // Ignore if product is not in Firestore
+    }
+  }
+}
 
 function OrderPanel({ order }: { order: Order }) {
   const adminName = useAuthStore((s) => s.profile?.name || s.user?.email || 'Admin');
@@ -24,89 +56,344 @@ function OrderPanel({ order }: { order: Order }) {
   const [busy, setBusy] = useState(false);
   const next = NEXT_STATUS[order.orderStatus] ?? [];
   const [target, setTarget] = useState('');
-  const wrap = async (fn: () => Promise<unknown>, ok: string) => { setBusy(true); try { await fn(); toast.success(ok); } catch (e) { toast.error(errMessage(e)); } finally { setBusy(false); } };
+
+  const wrap = async (fn: () => Promise<unknown>, ok: string) => {
+    setBusy(true);
+    try {
+      await fn();
+      toast.success(ok);
+    } catch (e) {
+      toast.error(errMessage(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const verify = (action: 'verify' | 'reject') => {
     let reason = '';
-    if (action === 'reject') { const r = prompt('Reason for rejecting this payment (shown to the customer):'); if (r === null) return; reason = r; }
-    wrap(() => callable('verifyPayment')({ orderId: order.id, action, note: reason }), action === 'verify' ? 'Payment verified' : 'Payment rejected and stock released');
+    if (action === 'reject') {
+      const r = prompt('Reason for rejecting this payment (shown to the customer):');
+      if (r === null) return;
+      reason = r;
+    }
+    wrap(async () => {
+      const paymentStatus: PaymentStatus = action === 'verify' ? 'verified' : 'rejected';
+      const orderStatus: OrderStatus = action === 'verify' ? 'payment_verified' : 'rejected';
+      const noteText =
+        reason.trim() || (action === 'verify' ? 'bKash advance payment verified.' : 'Payment rejected.');
+
+      await updateDoc(doc(db, 'orders', order.id), {
+        paymentStatus,
+        orderStatus,
+        stockState: action === 'reject' ? 'released' : order.stockState,
+        statusHistory: [
+          ...(order.statusHistory ?? []),
+          { status: orderStatus, at: Timestamp.now(), note: noteText },
+        ],
+        updatedAt: serverTimestamp(),
+      });
+
+      if (action === 'reject') {
+        await restoreOrderStock(order);
+      }
+
+      try {
+        await addDoc(collection(db, 'notifications'), {
+          userId: order.userId,
+          title: action === 'verify' ? 'Payment verified' : 'Payment rejected',
+          body:
+            action === 'verify'
+              ? `Your bKash advance payment for order ${order.orderId} has been verified.`
+              : `Your payment for order ${order.orderId} was rejected. ${noteText}`,
+          orderId: order.id,
+          read: false,
+          createdAt: serverTimestamp(),
+        });
+      } catch {
+        // Ignore non-critical notification failure
+      }
+    }, action === 'verify' ? 'Payment verified' : 'Payment rejected and stock released');
   };
+
   const changeStatus = (status: string) => {
+    if (!status) return;
     let n = '';
-    if (status === 'cancelled') { const r = prompt('Reason for cancelling (optional, shown to the customer):'); if (r === null) return; n = r; }
-    wrap(() => callable('updateOrderStatus')({ orderId: order.id, status, note: n }), `Order marked ${ORDER_STATUS[status as OrderStatus].label.toLowerCase()}`).then(() => setTarget(''));
+    if (status === 'cancelled') {
+      const r = prompt('Reason for cancelling (optional, shown to the customer):');
+      if (r === null) return;
+      n = r;
+    }
+    const nextStatus = status as OrderStatus;
+    wrap(async () => {
+      const entry = {
+        status: nextStatus,
+        at: Timestamp.now(),
+        ...(n.trim() ? { note: n.trim() } : {}),
+      };
+      await updateDoc(doc(db, 'orders', order.id), {
+        orderStatus: nextStatus,
+        stockState:
+          nextStatus === 'delivered'
+            ? 'committed'
+            : nextStatus === 'cancelled' || nextStatus === 'rejected'
+              ? 'released'
+              : order.stockState,
+        statusHistory: [...(order.statusHistory ?? []), entry],
+        updatedAt: serverTimestamp(),
+      });
+
+      if (nextStatus === 'cancelled' || nextStatus === 'rejected') {
+        await restoreOrderStock(order);
+      }
+
+      try {
+        await addDoc(collection(db, 'notifications'), {
+          userId: order.userId,
+          title: `Order ${ORDER_STATUS[nextStatus].label.toLowerCase()}`,
+          body: `Your order ${order.orderId} is now ${ORDER_STATUS[nextStatus].label.toLowerCase()}.${n.trim() ? ` (${n.trim()})` : ''}`,
+          orderId: order.id,
+          read: false,
+          createdAt: serverTimestamp(),
+        });
+      } catch {
+        // Ignore non-critical notification failure
+      }
+      setTarget('');
+    }, `Order marked ${ORDER_STATUS[nextStatus].label.toLowerCase()}`);
   };
+
+  const addNote = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!note.trim()) return;
+    await wrap(async () => {
+      await addDoc(collection(db, 'orders', order.id, 'internalNotes'), {
+        text: note.trim(),
+        by: adminName,
+        createdAt: serverTimestamp(),
+      });
+      setNote('');
+    }, 'Note added');
+  };
+
   return (
-    <div className="space-y-6 p-6">
-      <div className="pr-8"><DialogTitle className="text-2xl">{order.orderId}</DialogTitle><p className="mt-1 text-sm text-muted-foreground">Placed {formatDate(order.createdAt, true)}</p><div className="mt-3 flex gap-2"><StatusBadge status={order.orderStatus} /><PaymentBadge status={order.paymentStatus} /></div></div>
-
-      <section className="rounded-panel border border-border p-4">
-        <h3 className="mb-3 font-bold">Payment</h3>
-        <dl className="grid grid-cols-2 gap-3 text-sm"><div><dt className="text-muted-foreground">bKash transaction ID</dt><dd className="font-mono text-base font-semibold uppercase">{order.transactionId}</dd></div><div><dt className="text-muted-foreground">Advance expected</dt><dd className="font-semibold">{formatBDT(order.advanceAmount)}</dd></div><div><dt className="text-muted-foreground">Remaining on delivery</dt><dd className="font-semibold">{formatBDT(order.remainingAmount)}</dd></div><div><dt className="text-muted-foreground">Stock</dt><dd className="capitalize">{order.stockState}</dd></div></dl>
-        {order.paymentStatus === 'pending_verification' && (
-          <div className="mt-4 flex flex-wrap gap-2"><Button variant="accent" loading={busy} onClick={() => verify('verify')}><Check className="h-4 w-4" />Verify payment</Button><Button variant="outline" disabled={busy} onClick={() => verify('reject')}><X className="h-4 w-4" />Reject payment</Button></div>
-        )}
-      </section>
-
-      <section className="rounded-panel border border-border p-4">
-        <h3 className="mb-3 font-bold">Update order</h3>
-        {next.length === 0 ? <p className="text-sm text-muted-foreground">{order.orderStatus === 'pending_payment_verification' ? 'Verify the payment first.' : 'This order is closed.'}</p> : (
-          <div className="flex flex-wrap gap-2">
-            <Select className="w-56" value={target} onChange={(e) => setTarget(e.target.value)} aria-label="New status"><option value="">Move to...</option>{next.map((s) => <option key={s} value={s}>{ORDER_STATUS[s].label}</option>)}</Select>
-            <Button disabled={!target} loading={busy} onClick={() => changeStatus(target)}>Update status</Button>
-          </div>
-        )}
-        {order.orderStatus === 'pending_payment_verification' && <Button variant="ghost" className="mt-2 text-danger" onClick={() => changeStatus('cancelled')}>Cancel order</Button>}
-      </section>
-
-      <section className="rounded-panel border border-border p-4"><h3 className="mb-4 font-bold">Items</h3><OrderLines items={order.items} /><div className="mt-4 border-t border-border pt-3"><Totals subtotal={order.subtotal} delivery={order.deliveryCharge} total={order.total} advance={order.advanceAmount} remaining={order.remainingAmount} deliveryLabel={ZONE_LABEL[order.deliveryZone]} /></div></section>
-
-      <div className="grid gap-4 sm:grid-cols-2 text-sm">
-        <section className="rounded-panel border border-border p-4"><h3 className="mb-2 font-bold">Customer</h3><p>{order.customerDetails.fullName}</p><p><a className="underline" href={`tel:${order.customerDetails.phone}`}>{order.customerDetails.phone}</a></p><p>{order.customerDetails.email}</p></section>
-        <section className="rounded-panel border border-border p-4"><h3 className="mb-2 font-bold">Delivery</h3><p>{order.deliveryAddress.house}, {order.deliveryAddress.road}</p><p>{order.deliveryAddress.thana}, {order.deliveryAddress.district}, {order.deliveryAddress.division}</p>{order.deliveryAddress.instructions && <p className="mt-1 text-muted-foreground">Note: {order.deliveryAddress.instructions}</p>}</section>
+    <div className="space-y-6 p-5 sm:p-6">
+      <div className="flex flex-wrap items-center justify-between gap-3 pr-8">
+        <div>
+          <DialogTitle className="text-2xl">{order.orderId}</DialogTitle>
+          <p className="mt-1 text-xs text-muted-foreground">Placed on {formatDate(order.createdAt)}</p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <StatusBadge status={order.orderStatus} />
+          <PaymentBadge status={order.paymentStatus} />
+        </div>
       </div>
 
-      <section className="rounded-panel border border-border p-4"><h3 className="mb-4 font-bold">Timeline</h3><Timeline order={order} /></section>
+      <div className="rounded-panel border border-border bg-secondary p-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="text-sm">
+            <p className="font-semibold">bKash Advance: {formatBDT(order.advanceAmount)}</p>
+            <p className="text-muted-foreground">
+              TrxID: <strong className="font-mono uppercase text-foreground">{order.transactionId}</strong>
+            </p>
+          </div>
+          {order.paymentStatus === 'pending_verification' && (
+            <div className="flex gap-2">
+              <Button size="sm" loading={busy} onClick={() => verify('verify')}>
+                <Check className="h-4 w-4" /> Verify payment
+              </Button>
+              <Button size="sm" variant="outline" loading={busy} onClick={() => verify('reject')}>
+                <X className="h-4 w-4" /> Reject
+              </Button>
+            </div>
+          )}
+        </div>
+      </div>
 
-      <section className="rounded-panel border border-border p-4">
-        <h3 className="mb-1 font-bold">Internal notes</h3><p className="mb-3 text-xs text-muted-foreground">Only admins can see these.</p>
-        <ul className="mb-3 space-y-2">{notes.data.map((n) => <li key={n.id} className="rounded-lg bg-secondary p-3 text-sm"><p className="whitespace-pre-line">{n.text}</p><p className="mt-1 text-xs text-muted-foreground">{n.by}, {formatDate(n.createdAt as never, true)}</p></li>)}</ul>
-        <Textarea rows={2} placeholder="Add a note" value={note} onChange={(e) => setNote(e.target.value)} aria-label="Internal note" />
-        <Button className="mt-2" size="sm" disabled={!note.trim()} onClick={() => wrap(async () => { await addDoc(collection(db, 'orders', order.id, 'internalNotes'), { text: note.trim(), by: adminName, createdAt: serverTimestamp() }); setNote(''); }, 'Note added')}>Add note</Button>
-      </section>
+      {next.length > 0 && (
+        <div className="flex flex-wrap items-center gap-3 rounded-panel border border-border p-4">
+          <span className="text-sm font-semibold">Move status to:</span>
+          <Select className="h-9 w-52 text-sm" value={target} onChange={(e) => setTarget(e.target.value)}>
+            <option value="">Select next status</option>
+            {next.map((st) => (
+              <option key={st} value={st}>
+                {ORDER_STATUS[st].label}
+              </option>
+            ))}
+          </Select>
+          <Button size="sm" disabled={!target} loading={busy} onClick={() => changeStatus(target)}>
+            Update status
+          </Button>
+        </div>
+      )}
+
+      <div className="grid gap-4 text-sm sm:grid-cols-2">
+        <div className="rounded-panel border border-border p-4">
+          <h3 className="mb-1.5 font-bold">Customer</h3>
+          <p>{order.customerDetails.fullName}</p>
+          <p>{order.customerDetails.phone}</p>
+          <p className="text-muted-foreground">{order.customerDetails.email}</p>
+        </div>
+        <div className="rounded-panel border border-border p-4">
+          <h3 className="mb-1.5 font-bold">Delivery ({ZONE_LABEL[order.deliveryZone]})</h3>
+          <p>
+            {order.deliveryAddress.house}, {order.deliveryAddress.road}
+          </p>
+          <p>
+            {order.deliveryAddress.thana}, {order.deliveryAddress.district}, {order.deliveryAddress.division}
+          </p>
+          {order.deliveryAddress.instructions && (
+            <p className="mt-1 text-xs text-muted-foreground">Note: {order.deliveryAddress.instructions}</p>
+          )}
+        </div>
+      </div>
+
+      <div className="rounded-panel border border-border p-4">
+        <OrderLines items={order.items} />
+      </div>
+      <div className="rounded-panel bg-secondary p-4">
+        <Totals
+          subtotal={order.subtotal}
+          delivery={order.deliveryCharge}
+          total={order.total}
+          advance={order.advanceAmount}
+          remaining={order.remainingAmount}
+        />
+      </div>
+
+      <div>
+        <h3 className="mb-3 text-sm font-bold">Status timeline</h3>
+        <Timeline order={order} />
+      </div>
+
+      <div className="space-y-3 border-t border-border pt-4">
+        <h3 className="text-sm font-bold">Internal notes</h3>
+        <form onSubmit={addNote} className="flex gap-2">
+          <Textarea rows={2} placeholder="Add a private note..." value={note} onChange={(e) => setNote(e.target.value)} />
+          <Button type="submit" size="sm" loading={busy} className="self-end">
+            Save
+          </Button>
+        </form>
+        {notes.data.length > 0 && (
+          <ul className="space-y-2 text-sm">
+            {notes.data.map((n) => (
+              <li key={n.id} className="rounded-lg bg-secondary p-3">
+                <p>{n.text}</p>
+                <p className="mt-1 text-xs text-muted-foreground">
+                  {n.by} · {formatDate(n.createdAt)}
+                </p>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
     </div>
   );
 }
 
-export default function AdminOrders() {
-  const { data, loading, error } = useCollection<Order>(query(collection(db, 'orders'), orderBy('createdAt', 'desc'), limit(300)), []);
+export default function Orders() {
+  const { data: orders, loading, error } = useCollection<Order>(
+    query(collection(db, 'orders'), orderBy('createdAt', 'desc'), limit(200)),
+    []
+  );
   const [q, setQ] = useState('');
-  const [status, setStatus] = useState('');
-  const [pay, setPay] = useState('');
-  const [openId, setOpenId] = useState<string | null>(null);
-  const rows = useMemo(() => {
-    const t = q.trim().toLowerCase();
-    return data.filter((o) => (!status || o.orderStatus === status) && (!pay || o.paymentStatus === pay)
-      && (!t || [o.orderId, o.customerDetails.fullName, o.customerDetails.phone, o.customerDetails.email, o.transactionId].some((x) => x.toLowerCase().includes(t))));
-  }, [data, q, status, pay]);
-  const open = data.find((o) => o.id === openId);
+  const [status, setStatus] = useState('all');
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+
+  const filtered = useMemo(() => {
+    const term = q.trim().toLowerCase();
+    return orders.filter((o) => {
+      if (status !== 'all' && o.orderStatus !== status) return false;
+      if (!term) return true;
+      return (
+        o.orderId.toLowerCase().includes(term) ||
+        o.customerDetails.fullName.toLowerCase().includes(term) ||
+        o.customerDetails.phone.toLowerCase().includes(term) ||
+        o.transactionId.toLowerCase().includes(term)
+      );
+    });
+  }, [orders, q, status]);
+
+  const activeOrder = useMemo(() => (selectedId ? orders.find((o) => o.id === selectedId) : undefined), [orders, selectedId]);
+
   return (
-    <div>
-      <PageHeading title="Orders" description="Verify advance payments, then move orders through fulfilment." />
-      <div className="mb-4 grid gap-3 sm:grid-cols-[1fr_220px_200px]">
-        <div className="relative"><Search className="absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" /><Input className="pl-10" placeholder="Search order ID, name, phone, email or TrxID" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search orders" /></div>
-        <Select value={status} onChange={(e) => setStatus(e.target.value)} aria-label="Order status"><option value="">All statuses</option>{(Object.keys(ORDER_STATUS) as OrderStatus[]).map((s) => <option key={s} value={s}>{ORDER_STATUS[s].label}</option>)}</Select>
-        <Select value={pay} onChange={(e) => setPay(e.target.value)} aria-label="Payment status"><option value="">All payments</option><option value="pending_verification">Pending verification</option><option value="verified">Verified</option><option value="rejected">Rejected</option></Select>
-      </div>
-      {error ? <ErrorState message={error} /> : loading ? <Skeleton className="h-72" /> : rows.length === 0 ? <EmptyState icon={Search} title="No orders found" description="Orders appear here as soon as customers place them." /> : (
-        <Table className="min-w-[980px]"><thead><tr><Th>Order</Th><Th>Customer</Th><Th>Date</Th><Th>Total</Th><Th>Remaining</Th><Th>TrxID</Th><Th>Payment</Th><Th>Status</Th></tr></thead><tbody>
-          {rows.map((o) => (
-            <tr key={o.id} onClick={() => setOpenId(o.id)} className="cursor-pointer hover:bg-secondary">
-              <Td className="font-semibold">{o.orderId}</Td><Td><p>{o.customerDetails.fullName}</p><p className="text-xs text-muted-foreground">{o.customerDetails.phone}</p></Td><Td>{formatDate(o.createdAt)}</Td><Td className="tabular-nums">{formatBDT(o.total)}</Td><Td className="tabular-nums">{formatBDT(o.remainingAmount)}</Td><Td className="font-mono text-xs uppercase">{o.transactionId}</Td><Td><PaymentBadge status={o.paymentStatus} /></Td><Td><StatusBadge status={o.orderStatus} /></Td>
-            </tr>
+    <div className="space-y-6">
+      <PageHeading title="Orders" description="Verify bKash advance payments and update order status." />
+      <div className="flex flex-wrap items-center gap-3">
+        <div className="relative min-w-[240px] flex-1">
+          <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+          <Input
+            className="pl-10"
+            placeholder="Search by order ID, name, phone, or TrxID..."
+            value={q}
+            onChange={(e) => setQ(e.target.value)}
+          />
+        </div>
+        <Select className="w-56" value={status} onChange={(e) => setStatus(e.target.value)}>
+          <option value="all">All statuses ({orders.length})</option>
+          {(Object.keys(ORDER_STATUS) as OrderStatus[]).map((st) => (
+            <option key={st} value={st}>
+              {ORDER_STATUS[st].label}
+            </option>
           ))}
-        </tbody></Table>
+        </Select>
+      </div>
+
+      {loading ? (
+        <Skeleton className="h-72" />
+      ) : error ? (
+        <ErrorState message={error} />
+      ) : filtered.length === 0 ? (
+        <EmptyState icon={ShoppingBag} title="No orders found" description="Orders placed by customers will appear here." />
+      ) : (
+        <Table>
+          <thead>
+            <tr>
+              <Th>Order</Th>
+              <Th>Customer</Th>
+              <Th>Items</Th>
+              <Th>Total</Th>
+              <Th>bKash TrxID</Th>
+              <Th>Payment</Th>
+              <Th>Status</Th>
+              <Th className="text-right">Action</Th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-border">
+            {filtered.map((o) => (
+              <tr key={o.id} className="hover:bg-secondary/50">
+                <Td>
+                  <p className="font-semibold">{o.orderId}</p>
+                  <p className="text-xs text-muted-foreground">{formatDate(o.createdAt)}</p>
+                </Td>
+                <Td>
+                  <p className="font-medium">{o.customerDetails.fullName}</p>
+                  <p className="text-xs text-muted-foreground">{o.customerDetails.phone}</p>
+                </Td>
+                <Td>{o.items.reduce((a, i) => a + i.quantity, 0)} jersey(s)</Td>
+                <Td className="font-semibold tabular-nums">{formatBDT(o.total)}</Td>
+                <Td className="font-mono text-xs uppercase">{o.transactionId}</Td>
+                <Td>
+                  <PaymentBadge status={o.paymentStatus} />
+                </Td>
+                <Td>
+                  <StatusBadge status={o.orderStatus} />
+                </Td>
+                <Td className="text-right">
+                  <Button size="sm" variant="outline" onClick={() => setSelectedId(o.id)}>
+                    Manage
+                  </Button>
+                </Td>
+              </tr>
+            ))}
+          </tbody>
+        </Table>
       )}
-      <Dialog open={!!open} onOpenChange={(o) => !o && setOpenId(null)}><DialogContent side="right" className="max-w-2xl p-0">{open && <OrderPanel order={open} />}</DialogContent></Dialog>
+
+      <Dialog open={!!activeOrder} onOpenChange={(open) => !open && setSelectedId(null)}>
+        <DialogContent className="max-h-[90vh] max-w-3xl overflow-y-auto p-0">
+          {activeOrder && <OrderPanel order={activeOrder} />}
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

@@ -71,24 +71,32 @@ export const useAuthStore = create<AuthState>((set) => ({
         set({ user: null, profile: null, isAdmin: false, ready: true });
         return;
       }
+      set({ user, ready: false });
       try {
         const token = await user.getIdTokenResult(true);
-        set({ user, isAdmin: token.claims.admin === true });
+        const claimAdmin = token.claims.admin === true;
         await ensureProfile(user);
-        unsubProfile = onSnapshot(doc(db, "users", user.uid), (s) => {
-          const profile = s.exists()
-            ? ({ ...s.data(), uid: s.id } as UserProfile)
-            : null;
-          if (profile?.disabled) {
-            toast.error("This account has been disabled. Contact support.");
-            signOut(auth);
-            return;
+        unsubProfile = onSnapshot(
+          doc(db, "users", user.uid),
+          (s) => {
+            const profile = s.exists()
+              ? ({ ...s.data(), uid: s.id } as UserProfile)
+              : null;
+            if (profile?.disabled) {
+              toast.error("This account has been disabled. Contact support.");
+              signOut(auth);
+              return;
+            }
+            const isAdmin = claimAdmin || profile?.role === "admin";
+            set({ profile, isAdmin, ready: true });
+          },
+          (e) => {
+            console.error("Profile snapshot failed", e);
+            set({ isAdmin: claimAdmin, ready: true });
           }
-          set({ profile });
-        });
+        );
       } catch (e) {
         console.error("Auth init failed", e);
-      } finally {
         set({ ready: true });
       }
     });
