@@ -79,3 +79,10 @@ export async function uploadImage(
   onProgress?.(100);
   return dataUrl;
 }
+
+export async function deleteImageByUrl(_url?: string | null): Promise<void> {
+  // No-op for Data URLs / external URLs on Spark free plan without Firebase Storage
+  return Promise.resolve();
+}
+
+export const deleteImage = deleteImageByUrl;

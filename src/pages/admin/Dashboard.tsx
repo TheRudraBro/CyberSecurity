@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { collection, getCountFromServer, getDocs, limit, orderBy, query } from 'firebase/firestore';
+import { collection, getCountFromServer, getDocs, limit, orderBy, query, Timestamp } from 'firebase/firestore';
 import { Area, AreaChart, Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { RefreshCw } from 'lucide-react';
 import { db } from '@/lib/firebase';
@@ -32,8 +32,27 @@ const OPEN_STATUSES: OrderStatus[] = [
   'shipped',
 ];
 
+function toMillisSafe(ts: unknown): number {
+  if (!ts) return Date.now();
+  if (typeof (ts as { toMillis?: () => number }).toMillis === 'function') {
+    return (ts as { toMillis: () => number }).toMillis();
+  }
+  if (typeof (ts as { seconds?: number }).seconds === 'number') {
+    return (ts as { seconds: number }).seconds * 1000;
+  }
+  return Date.now();
+}
+
+function safeOrderStatus(status: unknown): OrderStatus {
+  if (typeof status === 'string' && status in ORDER_STATUS) {
+    return status as OrderStatus;
+  }
+  return 'pending_payment_verification';
+}
+
 export default function Dashboard() {
-  const { data: products } = useAllProducts();
+  const { data: rawProducts } = useAllProducts();
+  const products = Array.isArray(rawProducts) ? rawProducts : [];
   const [s, setS] = useState<Stats | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -54,8 +73,9 @@ export default function Dashboard() {
       let advance = 0;
 
       for (const o of allOrders) {
-        if (OPEN_STATUSES.includes(o.orderStatus)) pending++;
-        if (o.orderStatus === 'delivered') {
+        const st = safeOrderStatus(o.orderStatus);
+        if (OPEN_STATUSES.includes(st)) pending++;
+        if (st === 'delivered') {
           completed++;
           revenue += Number(o.total ?? 0);
         }
@@ -65,7 +85,7 @@ export default function Dashboard() {
       }
 
       const series = allOrders
-        .filter((o) => (o.createdAt?.toMillis?.() ?? Date.now()) >= sinceMs)
+        .filter((o) => toMillisSafe(o.createdAt) >= sinceMs)
         .reverse();
 
       setS({
@@ -106,10 +126,9 @@ export default function Dashboard() {
     (s?.series ?? [])
       .filter((o) => o.orderStatus !== 'cancelled' && o.orderStatus !== 'rejected')
       .forEach((o) => {
-        const ms = o.createdAt?.toMillis?.() ?? Date.now();
-        const idx = 29 - Math.floor((Date.now() - ms) / 864e5);
+        const idx = 29 - Math.floor((Date.now() - toMillisSafe(o.createdAt)) / 864e5);
         if (days[idx]) {
-          days[idx].sales += o.total;
+          days[idx].sales += Number(o.total ?? 0);
           days[idx].orders++;
         }
       });
@@ -119,7 +138,8 @@ export default function Dashboard() {
   const byStatus = useMemo(() => {
     const m: Partial<Record<OrderStatus, number>> = {};
     (s?.series ?? []).forEach((o) => {
-      m[o.orderStatus] = (m[o.orderStatus] ?? 0) + 1;
+      const st = safeOrderStatus(o.orderStatus);
+      m[st] = (m[st] ?? 0) + 1;
     });
     return (Object.keys(ORDER_STATUS) as OrderStatus[]).map((k) => ({
       status: ORDER_STATUS[k].label.replace('Pending payment verification', 'Pending'),
@@ -233,14 +253,14 @@ export default function Dashboard() {
                 <tr key={o.id}>
                   <Td>
                     <Link to="/admin/orders" className="font-semibold hover:underline">
-                      {o.orderId}
+                      {o.orderId || o.id}
                     </Link>
                   </Td>
-                  <Td>{o.customerDetails.fullName}</Td>
-                  <Td>{formatDate(o.createdAt)}</Td>
-                  <Td className="tabular-nums">{formatBDT(o.total)}</Td>
+                  <Td>{o.customerDetails?.fullName || 'Customer'}</Td>
+                  <Td>{formatDate(o.createdAt || Timestamp.now())}</Td>
+                  <Td className="tabular-nums">{formatBDT(Number(o.total ?? 0))}</Td>
                   <Td>
-                    <StatusBadge status={o.orderStatus} />
+                    <StatusBadge status={safeOrderStatus(o.orderStatus)} />
                   </Td>
                 </tr>
               ))}
