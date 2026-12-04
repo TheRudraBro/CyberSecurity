@@ -1,9 +1,6 @@
-import { useMemo, useState } from 'react';
+import { useMemo } from 'react';
 import { Link } from 'react-router-dom';
-import { z } from 'zod';
-import { toast } from 'sonner';
-import { Button, buttonVariants } from '@/components/ui/button';
-import { Input } from '@/components/ui/form';
+import { buttonVariants } from '@/components/ui/button';
 import { Skeleton, Stars } from '@/components/ui/misc';
 import { ProductGrid, ProductCard } from '@/components/shop/ProductCard';
 import { SafeImg } from '@/components/common/SafeImg';
@@ -90,27 +87,7 @@ export function Collections() {
 }
 
 export function TeamWall() {
-  const products = useCatalogStore((s) => s.products);
-  const teams = useMemo(() => {
-    const m = new Map<string, { n: number; kind: 'club' | 'team' }>();
-    products.forEach((p) => m.set(p.clubOrCountry, { n: (m.get(p.clubOrCountry)?.n ?? 0) + 1, kind: p.entityType === 'club' ? 'club' : 'team' }));
-    return [...m.entries()].sort((a, b) => b[1].n - a[1].n);
-  }, [products]);
-  if (!teams.length) return null;
-  return (
-    <section className="container-x py-12">
-      <SectionHead title="Clubs and nations" description="Jump straight to your side." />
-      <ul className="flex flex-wrap gap-x-6 gap-y-2 border-y border-border py-8">
-        {teams.map(([name, { n, kind }]) => (
-          <li key={name}>
-            <Link to={`/shop?${kind}=${encodeURIComponent(name)}`} className="display group inline-flex items-start gap-1 text-3xl transition-colors hover:text-muted-foreground sm:text-5xl">
-              {name}<sup className="mt-1 text-xs font-semibold text-muted-foreground">{n}</sup>
-            </Link>
-          </li>
-        ))}
-      </ul>
-    </section>
-  );
+  return null;
 }
 
 export function PromoBanners() {
@@ -152,26 +129,5 @@ export function HomeReviews() {
 }
 
 export function Newsletter() {
-  const [email, setEmail] = useState('');
-  const submit = (e: React.FormEvent) => {
-    e.preventDefault();
-    const parsed = z.string().trim().toLowerCase().email().safeParse(email);
-    if (!parsed.success) { toast.error('Enter a valid email address.'); return; }
-    toast.success('You are on the list.');
-    setEmail('');
-  };
-  return (
-    <section className="container-x py-12">
-      <div className="grid items-center gap-8 rounded-panel bg-foreground p-8 text-background md:grid-cols-2 md:p-14">
-        <div>
-          <h2 className="display text-3xl sm:text-5xl">First to know when new kits land.</h2>
-          <p className="mt-3 max-w-md text-background/70">One email when a new season drops or a retro shirt restocks. Nothing else.</p>
-        </div>
-        <form onSubmit={submit} className="flex flex-col gap-3 sm:flex-row" noValidate>
-          <Input type="email" aria-label="Email address" placeholder="you@example.com" value={email} onChange={(e) => setEmail(e.target.value)} className="h-12 flex-1 rounded-full border-background/25 bg-background/10 px-5 text-background placeholder:text-background/50" />
-          <Button type="submit" variant="accent" size="lg">Subscribe</Button>
-        </form>
-      </div>
-    </section>
-  );
+  return null;
 }
