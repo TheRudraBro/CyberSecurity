@@ -3,6 +3,7 @@ import { Route, Routes } from 'react-router-dom';
 import { Toaster } from 'sonner';
 import { Layout, NotFound } from '@/components/layout/Layout';
 import { AdminRoute, ProtectedRoute } from '@/components/common/RouteGuards';
+import { PromoPopup } from '@/components/common/PromoPopup';
 import { Skeleton } from '@/components/ui/misc';
 import { isConfigured } from '@/lib/firebase';
 import { useAuthStore } from '@/store/auth';
@@ -83,6 +84,7 @@ export default function App() {
   if (!isConfigured) return <Setup />;
   return (
     <ErrorBoundary>
+      <PromoPopup />
       <Suspense fallback={<Fallback />}>
         <Routes>
           <Route element={<Layout />}>
