@@ -59,3 +59,67 @@
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; scroll-behavior: auto !important; }
 }
+
+/* === Full Mobile Device Responsiveness & Stability === */
+html,
+body {
+  max-width: 100%;
+  overflow-x: clip;
+  -webkit-text-size-adjust: 100%;
+  overscroll-behavior-y: none;
+}
+
+body {
+  padding-bottom: env(safe-area-inset-bottom);
+}
+
+#root {
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  max-width: 100%;
+  overflow-x: clip;
+}
+
+img,
+video,
+canvas {
+  max-width: 100%;
+}
+
+/* Mobile typography & container spacing */
+@media (max-width: 640px) {
+  .display,
+  .display-wide {
+    overflow-wrap: anywhere;
+    word-break: normal;
+  }
+
+  .container-x {
+    padding-left: 1rem;
+    padding-right: 1rem;
+  }
+}
+
+/* Prevent iOS/Android input auto-zoom & improve touch responsiveness */
+@media (max-width: 767px) {
+  input,
+  select,
+  textarea {
+    font-size: 16px !important;
+  }
+
+  button,
+  a,
+  [role="button"] {
+    touch-action: manipulation;
+  }
+
+  /* Contain wide order/admin tables inside horizontal scroll on mobile */
+  table {
+    display: block;
+    width: 100%;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+}
