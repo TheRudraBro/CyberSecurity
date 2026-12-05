@@ -98,8 +98,8 @@ export default function App() {
             <Route path="login" element={<AuthPage initial="login" />} />
             <Route path="register" element={<AuthPage initial="register" />} />
             <Route path="forgot-password" element={<ForgotPassword />} />
+            <Route path="cart" element={<Cart />} />
             <Route element={<ProtectedRoute />}>
-              <Route path="cart" element={<Cart />} />
               <Route path="checkout" element={<Checkout />} />
               <Route path="order-success" element={<OrderSuccess />} />
               <Route path="account" element={<AccountLayout />}>

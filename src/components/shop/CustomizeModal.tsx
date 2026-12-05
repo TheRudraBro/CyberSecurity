@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Link, useLocation, useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { Controller, useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { Check, Minus, Plus } from 'lucide-react';
@@ -11,8 +11,7 @@ import { Badge, PriceTag } from '@/components/ui/misc';
 import { SafeImg } from '@/components/common/SafeImg';
 import { useUIStore } from '@/store/ui';
 import { useCatalogStore } from '@/store/catalog';
-import { useAuthStore } from '@/store/auth';
-import { useCartStore, savePendingItem, type NewCartItem } from '@/store/cart';
+import { useCartStore, type NewCartItem } from '@/store/cart';
 import { basePrice, breakdown } from '@/lib/pricing';
 import { orderedSizes } from '@/lib/filters';
 import { customizeSchema, type CustomizeValues } from '@/lib/validation';
@@ -36,7 +35,7 @@ export function CustomizeModal() {
   const editItem = customize?.editLineId ? cartItems.find((i) => i.lineId === customize.editLineId) : undefined;
   return (
     <Dialog open={!!customize && !!product} onOpenChange={(o) => !o && closeCustomize()}>
-      <DialogContent className="max-w-5xl p-0">
+      <DialogContent className="max-h-[92dvh] max-w-5xl overflow-y-auto p-0">
         {product && <Configurator key={`${product.id}:${editItem?.lineId ?? 'new'}`} product={product} editItem={editItem} onClose={closeCustomize} />}
       </DialogContent>
     </Dialog>
@@ -45,20 +44,19 @@ export function CustomizeModal() {
 
 function Configurator({ product, editItem, onClose }: { product: Product; editItem?: CartItem; onClose: () => void }) {
   const { settings, players, patches } = useCatalogStore();
-  const user = useAuthStore((s) => s.user);
   const cart = useCartStore();
   const nav = useNavigate();
-  const loc = useLocation();
   const [img, setImg] = useState(0);
   const [busy, setBusy] = useState(false);
   const sizes = orderedSizes(product, settings);
+  const firstAvailableSize = sizes.find((s) => (product.sizesAndStock[s] ?? 0) > 0) ?? '';
 
   const form = useForm<CustomizeValues>({
     resolver: zodResolver(customizeSchema),
     mode: 'onChange',
     defaultValues: {
       sleeve: editItem?.sleeve ?? product.sleeveOptions[0] ?? 'half',
-      size: editItem?.size ?? '',
+      size: editItem?.size ?? firstAvailableSize,
       mode: editItem?.nameNumber.mode ?? 'none',
       importedId: editItem?.nameNumber.mode === 'imported' ? editItem.nameNumber.id : '',
       customName: editItem?.nameNumber.mode === 'custom' ? editItem.nameNumber.name : '',
@@ -76,33 +74,60 @@ function Configurator({ product, editItem, onClose }: { product: Product; editIt
   const stock = v.size ? product.sizesAndStock[v.size] ?? 0 : 0;
   const maxQty = Math.max(1, Math.min(10, stock || 10));
 
-  const submit = form.handleSubmit(async (vals) => {
-    const item: NewCartItem = {
-      productId: product.id, slug: product.slug, name: product.name, image: product.images[0] ?? '',
-      edition: product.edition, sleeve: vals.sleeve, size: vals.size, quantity: vals.quantity,
-      nameNumber: toNameNumber(vals), patchIds: vals.patchIds,
-    };
-    if (!user) {
-      const back = loc.pathname + loc.search;
-      savePendingItem(item, back);
-      onClose();
-      toast.info('Sign in to add this jersey to your cart. Your selection is saved.');
-      nav(`/login?redirect=${encodeURIComponent(back)}`);
-      return;
+  const submit = form.handleSubmit(
+    async (vals) => {
+      const item: NewCartItem = {
+        productId: product.id,
+        slug: product.slug,
+        name: product.name,
+        image: product.images[0] ?? '',
+        edition: product.edition,
+        sleeve: vals.sleeve,
+        size: vals.size,
+        quantity: vals.quantity,
+        nameNumber: toNameNumber(vals),
+        patchIds: vals.patchIds,
+      };
+
+      const others = cart.items
+        .filter((i) => i.productId === product.id && i.size === vals.size && i.lineId !== editItem?.lineId)
+        .reduce((a, i) => a + i.quantity, 0);
+      const available = product.sizesAndStock[vals.size] ?? 0;
+
+      if (others + vals.quantity > available) {
+        toast.error(
+          available <= 0
+            ? `Size ${vals.size} is sold out.`
+            : `Only ${available} left in size ${vals.size}${others ? ` (${others} already in your cart)` : ''}.`
+        );
+        return;
+      }
+
+      setBusy(true);
+      try {
+        if (editItem) await cart.replace(editItem.lineId, item);
+        else await cart.add(item);
+        toast.success(editItem ? 'Cart updated' : 'Added to cart', {
+          action: { label: 'View cart', onClick: () => nav('/cart') },
+        });
+        onClose();
+      } catch (e) {
+        toast.error(errMessage(e));
+      } finally {
+        setBusy(false);
+      }
+    },
+    (formErrors) => {
+      if (formErrors.size) {
+        document.getElementById('size-h')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        toast.error('Please choose a size first.');
+      } else if (formErrors.importedId) {
+        toast.error(formErrors.importedId.message || 'Please select a player.');
+      } else if (formErrors.customName || formErrors.customNumber) {
+        toast.error('Please check your custom name and number.');
+      }
     }
-    const others = cart.items.filter((i) => i.productId === product.id && i.size === vals.size && i.lineId !== editItem?.lineId).reduce((a, i) => a + i.quantity, 0);
-    const available = product.sizesAndStock[vals.size] ?? 0;
-    if (others + vals.quantity > available) {
-      toast.error(available <= 0 ? `Size ${vals.size} is sold out.` : `Only ${available} left in size ${vals.size}${others ? ` (${others} already in your cart)` : ''}.`);
-      return;
-    }
-    setBusy(true);
-    try {
-      if (editItem) await cart.replace(editItem.lineId, item); else await cart.add(item);
-      toast.success(editItem ? 'Cart updated' : 'Added to cart', { action: { label: 'View cart', onClick: () => nav('/cart') } });
-      onClose();
-    } catch (e) { toast.error(errMessage(e)); } finally { setBusy(false); }
-  });
+  );
 
   const total = bd.unit * v.quantity;
   const pl = v.mode === 'imported' ? players.find((x) => x.id === v.importedId) : undefined;
@@ -112,15 +137,15 @@ function Configurator({ product, editItem, onClose }: { product: Product; editIt
   return (
     <form onSubmit={submit} className="grid md:grid-cols-[1fr_1.05fr]" noValidate>
       {/* Gallery */}
-      <div className="bg-secondary p-4 md:sticky md:top-0 md:h-[min(92vh,820px)] md:p-6">
-        <div className="aspect-[5/6] overflow-hidden rounded-media bg-background md:aspect-auto md:h-[calc(100%-5.5rem)]">
+      <div className="bg-secondary p-3.5 md:sticky md:top-0 md:h-[min(92vh,820px)] md:p-6">
+        <div className="h-56 overflow-hidden rounded-media bg-background sm:h-72 md:aspect-auto md:h-[calc(100%-5.5rem)]">
           <SafeImg src={product.images[img]} alt={product.name} loading="eager" className="h-full w-full object-contain" />
         </div>
         {product.images.length > 1 && (
-          <div className="mt-3 flex gap-2 overflow-x-auto">
+          <div className="mt-2.5 flex gap-2 overflow-x-auto md:mt-3">
             {product.images.map((src, i) => (
               <button type="button" key={src} onClick={() => setImg(i)} aria-label={`Show image ${i + 1}`} aria-current={i === img}
-                className={cn('h-16 w-14 shrink-0 overflow-hidden rounded-media border-2 bg-background', i === img ? 'border-foreground' : 'border-transparent')}>
+                className={cn('h-14 w-12 shrink-0 overflow-hidden rounded-media border-2 bg-background md:h-16 md:w-14', i === img ? 'border-foreground' : 'border-transparent')}>
                 <SafeImg src={src} className="h-full w-full object-cover" />
               </button>
             ))}
@@ -130,19 +155,19 @@ function Configurator({ product, editItem, onClose }: { product: Product; editIt
 
       {/* Options */}
       <div className="flex flex-col">
-        <div className="flex-1 space-y-7 p-5 md:p-8">
+        <div className="flex-1 space-y-6 p-4 sm:p-6 md:space-y-7 md:p-8">
           <div className="pr-8">
             <p className="text-sm font-semibold text-muted-foreground">{product.clubOrCountry}</p>
-            <DialogTitle className="mt-1 text-2xl leading-tight sm:text-3xl">{product.name}</DialogTitle>
-            <div className="mt-3 flex flex-wrap items-center gap-2">
+            <DialogTitle className="mt-1 text-xl leading-tight sm:text-3xl">{product.name}</DialogTitle>
+            <div className="mt-2.5 flex flex-wrap items-center gap-1.5 sm:gap-2">
               <Badge>{EDITION_LABEL[product.edition]}</Badge><Badge>{KIT_LABEL[product.kitType]} kit</Badge><Badge>Season {product.season}</Badge>
             </div>
-            <Link to={`/product/${product.slug}`} onClick={onClose} className="mt-3 inline-block text-sm font-medium underline underline-offset-4">View full details and reviews</Link>
+            <Link to={`/product/${product.slug}`} onClick={onClose} className="mt-2.5 inline-block text-sm font-medium underline underline-offset-4">View full details and reviews</Link>
           </div>
 
           {/* Sleeve */}
           <section aria-labelledby="sleeve-h">
-            <h3 id="sleeve-h" className="mb-3 text-sm font-bold">Sleeve</h3>
+            <h3 id="sleeve-h" className="mb-2.5 text-sm font-bold">Sleeve</h3>
             <div className="grid grid-cols-2 gap-2.5" role="radiogroup" aria-labelledby="sleeve-h">
               {(['half', 'full'] as const).filter((s) => product.sleeveOptions.includes(s)).map((s) => {
                 const { list, price } = sleeveInfo(s);
@@ -158,15 +183,18 @@ function Configurator({ product, editItem, onClose }: { product: Product; editIt
 
           {/* Size */}
           <section aria-labelledby="size-h">
-            <div className="mb-3 flex items-baseline justify-between"><h3 id="size-h" className="text-sm font-bold">Size</h3>{errors.size && <span role="alert" className="text-xs font-medium text-danger">Choose a size to continue</span>}</div>
-            <div className="grid grid-cols-5 gap-2" role="radiogroup" aria-labelledby="size-h">
+            <div className="mb-2.5 flex items-baseline justify-between">
+              <h3 id="size-h" className="text-sm font-bold">Size</h3>
+              {errors.size && <span role="alert" className="text-xs font-medium text-danger">Choose a size to continue</span>}
+            </div>
+            <div className="grid grid-cols-5 gap-1.5 sm:gap-2" role="radiogroup" aria-labelledby="size-h">
               {sizes.map((s) => {
                 const n = product.sizesAndStock[s] ?? 0;
                 return (
                   <button type="button" key={s} role="radio" aria-checked={v.size === s} disabled={n <= 0} onClick={() => { form.setValue('size', s, { shouldValidate: true }); if (v.quantity > n) form.setValue('quantity', Math.max(1, n)); }}
-                    className={cn(optionCard(v.size === s, n <= 0), 'px-1 py-2.5 text-center')} aria-label={`Size ${s}, ${n <= 0 ? 'sold out' : `${n} in stock`}`}>
+                    className={cn(optionCard(v.size === s, n <= 0), 'px-1 py-2 text-center sm:py-2.5')} aria-label={`Size ${s}, ${n <= 0 ? 'sold out' : `${n} in stock`}`}>
                     <span className={cn('block text-sm font-bold', n <= 0 && 'line-through')}>{s}</span>
-                    <span className={cn('block text-[11px]', n > 0 && n <= 3 ? 'font-semibold text-warning' : 'text-muted-foreground')}>{n <= 0 ? 'Sold out' : n <= 3 ? `Only ${n} left` : `${n} in stock`}</span>
+                    <span className={cn('block text-[10px] sm:text-[11px]', n > 0 && n <= 3 ? 'font-semibold text-warning' : 'text-muted-foreground')}>{n <= 0 ? 'Sold out' : n <= 3 ? `${n} left` : `${n} stock`}</span>
                   </button>
                 );
               })}
@@ -175,7 +203,7 @@ function Configurator({ product, editItem, onClose }: { product: Product; editIt
 
           {/* Name & number */}
           <section aria-labelledby="nn-h">
-            <h3 id="nn-h" className="mb-3 text-sm font-bold">Name and number</h3>
+            <h3 id="nn-h" className="mb-2.5 text-sm font-bold">Name and number</h3>
             <div className="space-y-2" role="radiogroup" aria-labelledby="nn-h">
               {([
                 { m: 'none', t: 'No name and number', d: 'Plain back', p: 'Free' },
@@ -185,7 +213,7 @@ function Configurator({ product, editItem, onClose }: { product: Product; editIt
                 <button type="button" key={o.m} role="radio" aria-checked={v.mode === o.m} disabled={o.m === 'imported' && !players.length}
                   onClick={() => form.setValue('mode', o.m, { shouldValidate: true })} className={cn(optionCard(v.mode === o.m, o.m === 'imported' && !players.length), 'flex w-full items-center justify-between gap-3')}>
                   <span><span className="block text-sm font-semibold">{o.t}</span><span className="block text-xs text-muted-foreground">{o.d}</span></span>
-                  <span className="text-sm font-semibold tabular-nums">{o.p}</span>
+                  <span className="shrink-0 text-sm font-semibold tabular-nums">{o.p}</span>
                 </button>
               ))}
             </div>
@@ -269,7 +297,7 @@ function Configurator({ product, editItem, onClose }: { product: Product; editIt
         </div>
 
         {/* Live price + CTA */}
-        <div className="sticky bottom-0 border-t border-border bg-background p-5 md:px-8">
+        <div className="sticky bottom-0 z-10 border-t border-border bg-background p-4 pb-[calc(1rem+env(safe-area-inset-bottom))] sm:p-5 md:px-8">
           <dl className="mb-3 space-y-1 text-sm" aria-live="polite">
             {bd.lines.map((l, i) => (
               <div key={`${l.label}-${i}`} className="flex justify-between gap-4"><dt className="text-muted-foreground">{l.label}</dt><dd className="tabular-nums">{formatBDT(l.amount)}</dd></div>
@@ -278,7 +306,7 @@ function Configurator({ product, editItem, onClose }: { product: Product; editIt
             <div className="flex justify-between gap-4 border-t border-border pt-2 text-base font-bold"><dt>Total</dt><dd className="tabular-nums">{formatBDT(total)}</dd></div>
           </dl>
           <Button type="submit" size="lg" className="w-full" loading={busy} disabled={!bd.valid}>
-            {editItem ? 'Update cart item' : user ? 'Add to cart' : 'Sign in to add to cart'}
+            {editItem ? 'Update cart item' : 'Add to cart'}
           </Button>
         </div>
       </div>
