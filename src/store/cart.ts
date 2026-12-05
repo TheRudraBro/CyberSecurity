@@ -67,6 +67,12 @@ const stripUndefined = <T>(val: T): T => {
   return val;
 };
 
+const isPermissionError = (err: unknown): boolean => {
+  const code = (err as { code?: string })?.code ?? '';
+  const msg = (err as { message?: string })?.message ?? '';
+  return code === 'permission-denied' || code === 'unauthenticated' || /permission/i.test(msg);
+};
+
 interface CartState {
   items: CartItem[];
   ready: boolean;
@@ -93,11 +99,15 @@ export const useCartStore = create<CartState>((set, get) => {
     const items = stripUndefined(rawItems);
     const uid = get().uid;
     set({ items });
-    if (!uid) {
-      writeGuestCart(items);
-      return;
+    writeGuestCart(items);
+    if (!uid) return;
+    try {
+      await setDoc(doc(db, 'carts', uid), { items, updatedAt: serverTimestamp() });
+      writeGuestCart([]);
+    } catch (err) {
+      if (isPermissionError(err)) return;
+      throw err;
     }
-    await setDoc(doc(db, 'carts', uid), { items, updatedAt: serverTimestamp() });
   };
 
   return {
@@ -124,13 +134,18 @@ export const useCartStore = create<CartState>((set, get) => {
                 combined = merge(combined, g);
               }
               const clean = stripUndefined(combined);
-              writeGuestCart([]);
               set({ items: clean, ready: true });
-              await setDoc(doc(db, 'carts', uid), { items: clean, updatedAt: serverTimestamp() });
+              try {
+                await setDoc(doc(db, 'carts', uid), { items: clean, updatedAt: serverTimestamp() });
+                writeGuestCart([]);
+              } catch {
+                writeGuestCart(clean);
+              }
               return;
             }
           }
-          set({ items: remote, ready: true });
+          const localFallback = remote.length > 0 ? remote : readGuestCart();
+          set({ items: localFallback, ready: true });
         },
         () => set({ items: readGuestCart(), ready: true })
       );
