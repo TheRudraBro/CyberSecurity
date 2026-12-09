@@ -1,5 +1,5 @@
 import { Heart } from 'lucide-react';
-import { Link, useLocation, useNavigate } from 'react-router-dom';
+import { Link } from 'react-router-dom';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { PriceTag, Skeleton } from '@/components/ui/misc';
@@ -8,27 +8,34 @@ import { fromPrice } from '@/lib/pricing';
 import { totalStock } from '@/lib/filters';
 import { EDITION_LABEL } from '@/lib/constants';
 import { cn, errMessage, pct } from '@/lib/utils';
-import { useAuthStore } from '@/store/auth';
 import { useCatalogStore } from '@/store/catalog';
 import { useUIStore } from '@/store/ui';
 import { useWishlistStore } from '@/store/wishlist';
 import type { Product } from '@/lib/types';
 
 export function WishlistButton({ productId, className }: { productId: string; className?: string }) {
-  const user = useAuthStore((s) => s.user);
   const { ids, toggle } = useWishlistStore();
-  const nav = useNavigate();
-  const loc = useLocation();
   const on = ids.includes(productId);
   return (
     <button
-      aria-label={on ? 'Remove from wishlist' : 'Add to wishlist'} aria-pressed={on}
+      type="button"
+      aria-label={on ? 'Remove from wishlist' : 'Add to wishlist'}
+      aria-pressed={on}
       onClick={async (e) => {
-        e.preventDefault(); e.stopPropagation();
-        if (!user) { toast.info('Sign in to save jerseys to your wishlist.'); nav(`/login?redirect=${encodeURIComponent(loc.pathname + loc.search)}`); return; }
-        try { const added = await toggle(productId); toast.success(added ? 'Saved to wishlist' : 'Removed from wishlist'); } catch (err) { toast.error(errMessage(err)); }
+        e.preventDefault();
+        e.stopPropagation();
+        try {
+          const added = await toggle(productId);
+          toast.success(added ? 'Saved to wishlist' : 'Removed from wishlist');
+        } catch (err) {
+          toast.error(errMessage(err));
+        }
       }}
-      className={cn('flex h-9 w-9 items-center justify-center rounded-full bg-background/95 shadow-sm transition-transform hover:scale-105', className)}>
+      className={cn(
+        'z-10 flex h-9 w-9 touch-manipulation items-center justify-center rounded-full bg-background/95 shadow-sm transition-transform active:scale-95 hover:scale-105',
+        className
+      )}
+    >
       <Heart className={cn('h-[18px] w-[18px]', on && 'fill-danger text-danger')} />
     </button>
   );
