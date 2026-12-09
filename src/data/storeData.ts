@@ -12,7 +12,7 @@ import type {
 // ১. স্টোর সেটিংস (ডিফল্ট দাম, ফোন, বিকাশ নম্বর, ডেলিভারি চার্জ, ব্যানার)
 export const STORE_SETTINGS: StoreSettings = {
   ...DEFAULT_SETTINGS,
-  storeName: "ORBRIC",
+  storeName: "Kuttush Elite Kits",
   tagline: "THE HOME OF FOOTBALL CULTURE.",
   bkashNumber: "01568931456",
   advancePayment: 200,
@@ -30,7 +30,7 @@ export const STORE_SETTINGS: StoreSettings = {
   },
   contact: {
     phone: "+880 1568-931456",
-    email: "support@orbric.com",
+    email: "support@kuttush.com",
     address: "Dhaka, Bangladesh",
     hours: "Daily, 10am to 9pm",
   },

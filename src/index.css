@@ -8,7 +8,8 @@
   --foreground: 17 17 17;
   --muted-foreground: 119 119 119;
   --border: 234 234 234;
-  --accent: 217 255 67;
+  --accent: 79 8 0;
+  --accent-foreground: 255 255 255;
 }
 .dark {
   --background: 16 16 16;
@@ -16,6 +17,8 @@
   --foreground: 255 255 255;
   --muted-foreground: 160 160 160;
   --border: 48 48 48;
+  --accent: 79 8 0;
+  --accent-foreground: 255 255 255;
 }
 
 @layer base {
@@ -50,7 +53,7 @@
   }
   ::selection {
     background: rgb(var(--accent));
-    color: #111;
+    color: #fff;
   }
   img {
     @apply select-none;

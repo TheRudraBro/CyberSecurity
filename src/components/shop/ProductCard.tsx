@@ -56,7 +56,7 @@ export function ProductCard({ product: p }: { product: Product }) {
           {p.images[1] && <SafeImg src={p.images[1]} alt="" aria-hidden className="absolute inset-0 h-full w-full object-cover opacity-0 transition-opacity duration-300 group-hover:opacity-100" />}
         </Link>
         <div className="pointer-events-none absolute left-2.5 top-2.5 flex flex-col items-start gap-1.5">
-          {off > 0 && <span className="rounded-full bg-accent px-2.5 py-1 text-xs font-bold text-accent-foreground">-{off}%</span>}
+          {off > 0 && <span className="rounded-full bg-accent px-2.5 py-1 text-xs font-bold text-white">-{off}%</span>}
           {soldOut && <span className="rounded-full bg-foreground px-2.5 py-1 text-xs font-bold text-background">Sold out</span>}
         </div>
         <WishlistButton productId={p.id} className="absolute right-2.5 top-2.5" />

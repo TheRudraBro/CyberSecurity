@@ -57,12 +57,18 @@ export function Navbar() {
 
   return (
     <header className="sticky top-0 z-40 border-b border-border bg-background">
-      <div className="container-x flex h-14 items-center gap-1 px-2.5 sm:h-16 sm:gap-3 sm:px-6 lg:gap-6 lg:px-10">
-        <Button variant="ghost" size="icon" className={cn(mobileIconBtn, 'lg:hidden')} aria-label="Open menu" onClick={() => setMobileNav(true)}>
-          <Menu className="h-4 w-4 sm:h-5 sm:w-5" />
+      <div className="container-x flex h-16 items-center gap-1 px-2 sm:h-[72px] sm:gap-3 sm:px-6 lg:gap-6 lg:px-10">
+        <Button
+          variant="ghost"
+          size="icon"
+          className="h-10 w-10 shrink-0 p-0 lg:hidden"
+          aria-label="Open menu"
+          onClick={() => setMobileNav(true)}
+        >
+          <Menu className="h-6 w-6" strokeWidth={2.25} />
         </Button>
 
-        <div className="shrink-0 whitespace-nowrap [&_a]:whitespace-nowrap [&_a]:!text-[20px] sm:[&_a]:!text-2xl [&_span]:whitespace-nowrap [&_span]:!text-[20px] sm:[&_span]:!text-2xl">
+        <div className="flex shrink-0 items-center">
           <Logo />
         </div>
 
