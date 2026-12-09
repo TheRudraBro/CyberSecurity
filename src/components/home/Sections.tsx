@@ -30,14 +30,11 @@ export function CategoryGrid() {
       <SectionHead title="Shop by category" description="Six ways into the collection, from match-spec shirts to throwbacks." />
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
         {!ready ? Array.from({ length: 6 }, (_, i) => <Skeleton key={i} className="aspect-[4/3] rounded-panel" />) : categories.slice(0, 6).map((c) => (
-          <Link key={c.id} to={`/category/${c.slug || c.id}`} className="group relative block overflow-hidden rounded-panel bg-secondary">
+          <Link key={c.id} to={`/category/${c.slug || c.id}`} className="group relative block cursor-pointer overflow-hidden rounded-panel bg-secondary">
             <SafeImg src={c.image || '/brand/placeholder.svg'} alt={c.name} className="aspect-[4/3] w-full object-cover transition-transform duration-500 group-hover:scale-[1.03]" />
-            <div className="absolute inset-x-0 bottom-0 flex items-end justify-between gap-3 bg-gradient-to-t from-black/70 to-transparent p-5 pt-16 text-white">
-              <div>
-                <h3 className="display text-2xl">{c.name}</h3>
-                <p className="mt-1 max-w-[16rem] text-sm text-white/80">{c.description}</p>
-              </div>
-              <span className="shrink-0 rounded-full bg-accent px-4 py-2 text-xs font-semibold text-accent-foreground">Explore collection</span>
+            <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/75 via-black/35 to-transparent p-5 pt-16 text-white">
+              <h3 className="display text-2xl">{c.name}</h3>
+              {c.description && <p className="mt-1 max-w-sm text-sm text-white/80">{c.description}</p>}
             </div>
           </Link>
         ))}
