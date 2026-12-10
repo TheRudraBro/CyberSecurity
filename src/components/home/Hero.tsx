@@ -49,10 +49,7 @@ export function Hero() {
           <div className="mt-6 flex flex-wrap items-center justify-center gap-2.5 sm:mt-7 sm:gap-3">
             <Link
               to="/shop"
-              className={cn(
-                buttonVariants({ size: 'lg' }),
-                'min-h-[44px] bg-accent px-6 font-bold text-white hover:bg-accent/90'
-              )}
+             className="group inline-flex min-h-[46px] items-center gap-2.5 rounded-full border border-cyan-200/40 bg-gradient-to-r from-[#0369A1] via-[#0EA5E9] to-[#22D3EE] px-7 text-sm font-bold tracking-wide text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.4),0_10px_28px_-4px_rgba(14,165,233,0.65)] transition-all duration-300 hover:scale-[1.03] hover:brightness-110"
             >
               Shop All Jerseys
               <ArrowRight className="ml-2 h-4 w-4" />
